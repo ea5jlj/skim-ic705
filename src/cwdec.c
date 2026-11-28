@@ -943,7 +943,12 @@ static void on_space(const cwd_t *d, cwd_chan_t *c, float s)
     push_space(c, s);
     update_timing(c);
     adapt_word_gap(c);
-    if (use_thr(d) && c->warm) c->ev[c->nev++] = -s;
+    if (use_thr(d) && c->warm) {
+        /* spaces can come in a row with no mark between (the channel shut by
+         * a strong neighbour while keyed): decode the buffer before it fills */
+        if (c->nev < CWD_EV) c->ev[c->nev++] = -s;
+        if (c->nev >= CWD_EV - 1) replay(d, c);
+    }
 }
 
 static void space_timeout(const cwd_t *d, cwd_chan_t *c, float elapsed)

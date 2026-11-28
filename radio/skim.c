@@ -547,6 +547,9 @@ static void spot(int k, float tone, const char *body, uint32_t now)
 {
     const char *call = chan_call(k);
     if (!ps || !call[0] || cfg.pitch <= 0 || !IS_CW(radio_mode) || !self_named(body, call)) return;
+    struct icap_radio rs;               /* text decoded before a band change: no spot */
+    if (icap_radio_state(&rs) == 0 && rs.freq_hz && ch[k].dial_hz &&
+        (rs.freq_hz > ch[k].dial_hz + 1000u || ch[k].dial_hz > rs.freq_hz + 1000u)) return;
     uint64_t dial = true_dial();
     if (!dial) dial = ch[k].dial_hz;
     float off = (float)cfg.pitch - tone;                            /* station = dial + off (CW) */
@@ -653,12 +656,16 @@ static void send_line(int k, float tone)
     ch[k].ln = 0;
 }
 
+/* dial of the audio being decoded: follows slow tuning, and after a jump
+ * (band change, fast turn) only once the dial has settled. The decoder hands
+ * out text up to a few seconds late; it belongs to this dial, not to the one
+ * the radio shows when the text comes out. */
+static uint32_t dial_rx;
+
 static void add_text(int k, const char *s, float tone, uint32_t now)
 {
     {
-        struct icap_radio rs;
-        uint32_t dial = (icap_radio_state(&rs) == 0) ? rs.freq_hz : 0;
-        int st = station_for(station_key(dial, tone), now);
+        int st = station_for(station_key(dial_rx, tone), now);
         /* the channel moved to another station: close the old station's phrase
          * first, so text, frequency and callsign never mix two stations */
         if (st != ch_st[k] && ch[k].ln) send_line(k, ch[k].tone);
@@ -685,10 +692,7 @@ static void add_text(int k, const char *s, float tone, uint32_t now)
         }
 
         if (c == ' ' && ch[k].ln == 0) continue;
-        if (ch[k].ln == 0) {                   /* phrase starts: remember the dial */
-            struct icap_radio rs;
-            ch[k].dial_hz = (icap_radio_state(&rs) == 0) ? rs.freq_hz : 0;
-        }
+        if (ch[k].ln == 0) ch[k].dial_hz = dial_rx;   /* phrase starts: remember the dial */
         ch[k].line[ch[k].ln++] = c;
         if (ch[k].ln >= maxl) {
             /* cut at the last space if there is one */
@@ -1045,10 +1049,11 @@ int app_main(const struct icap_svc *svc)
                         tuning = 1;
                     }
                     t_moved = now;
-                }
+                } else if (!tuning) dial_rx = rs.freq_hz;   /* still or turned slowly */
                 dial_prev = rs.freq_hz;
             }
             if (tuning && now - t_moved >= DIAL_SETTLE_MS) {
+                dial_rx = dial_prev;
                 cwd_init(d, &c);            /* stopped: decode the new frequency from scratch */
                 for (int k = 0; k < cwd_channels(d); k++) { ch[k].ln = 0; ch[k].tn = 0; ch[k].tail[0] = 0; }
                 tuning = 0;

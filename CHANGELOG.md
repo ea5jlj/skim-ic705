@@ -2,6 +2,18 @@
 
 Improvements and fixes to SKIM and the decoder, newest first. Each entry says what changed and, where it matters, how it was checked.
 
+## 2026-11-28 — CQ WW CW fixes, question marks
+
+### Fixes
+
+- **Crash in crowded bands with the filter wide open.** While a channel buffers its first elements (to measure the speed), each space was stored in a 64-entry buffer that was only emptied after a mark. When a strong neighbour shut the channel again and again, spaces came in a row and were written past the end of the buffer. In a CQ WW CW recording with the filter at 3.5 kHz the desktop simulator crashed. The buffer is now decoded before it fills. No change on the 15 other recordings; all 16 run clean under ASan/UBSan.
+- **Frequency of text decoded just before a band change.** The decoder hands out text up to a few seconds after the audio. A line that came out right after a band change got the new dial (`28392.2 TA2T` for a station on 21 MHz). Lines and station tracking now use the dial of the audio being decoded: it follows slow tuning and, after a jump, changes only once the dial has settled. No spot is sent for such a line.
+
+### Improvements
+
+- **Words run together after a question mark.** A `?` always ends a word in CW, but the word-spacing fix only looked at one at the end of a run-together word (`HW?`). With a `?` in the middle the whole run was left as it was: `DEEA5JLJQRL?QTH?NAME?` stayed whole. Now every `?` ends a word: `DE EA5JLJ QRL? QTH? NAME?`. In the earlier recordings `HW?F6GSI` becomes `HW? F6GSI`, so F6GSI is recognised and the QSO label shows the right partner. Question marks themselves were never lost: in all the radio logs the 52 the decoder gave are all on screen.
+- **Contest reports with cut numbers.** `ENN` (5NN with E = 5, as in `ENN A4` for 5NN 14) now counts as a report, so in `EI7KD ENN4` EI7KD is the other station, as with `EI7KD 5NN`. In the CQ WW CW recordings the runner's label follows each station worked (`K1LT>RN6CV`, `K1LT>G0UVX`, `G4FNL>N5JI`).
+
 ## 2026-11-25 — pile-up labels
 
 ### Fixes

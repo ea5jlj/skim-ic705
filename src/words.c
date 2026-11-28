@@ -430,6 +430,7 @@ static int should_join(const char *a, int na, const char *b, int nb, const char 
  * "TNXFERCALL=" → "TNXFERCALL" "=" */
 static int is_sep(char c) { return c == '=' || c == '+'; }
 
+/* a '?' ends a word: "QRL?QTH?" → "QRL?" "QTH?" */
 static int tokens(const char *in, const char **ws, int *wn, int max)
 {
     int n = 0;
@@ -438,7 +439,10 @@ static int tokens(const char *in, const char **ws, int *wn, int max)
         if (!*in) break;
         ws[n] = in;
         if (is_sep(*in)) in++;
-        else while (*in && *in != ' ' && !is_sep(*in)) in++;
+        else while (*in && *in != ' ' && !is_sep(*in)) {
+            if (*in == '?') { while (*in == '?') in++; break; }
+            in++;
+        }
         wn[n] = (int)(in - ws[n]);
         n++;
     }

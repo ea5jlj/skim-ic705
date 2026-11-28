@@ -70,6 +70,8 @@ static int is_report(const char *w)
 {
     /* 5NN, 599, 579, 5NN7… (a report, maybe with something stuck to it) */
     if (w[0] == '5' && (w[1] == 'N' || is_dg(w[1])) && (w[2] == 'N' || is_dg(w[2]))) return 1;
+    /* ENN, ENNA4: 5NN with the contest cut number E = 5 */
+    if (w[0] == 'E' && w[1] == 'N' && w[2] == 'N') return 1;
     if (seq(w, "RST")) return 1;
     return 0;
 }
