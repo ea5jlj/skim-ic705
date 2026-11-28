@@ -504,6 +504,11 @@ static int add_line_calls(const char *text, const char **kl, int nkl, int maxk, 
     return nkl;
 }
 
+int wd_known(const char *p, int n)
+{
+    return vocab_find(p, n) >= 0 || dict_has(p, n);
+}
+
 int wd_fix(const char *in, char *out, int max, const char *const *known, int nknown)
 {
     const char *kl[64]; char lc[24][16];

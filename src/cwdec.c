@@ -63,6 +63,13 @@ extern void cwd_dbg(const char *what, float a, float b, float c, float e);
 #ifndef PROF_TRACK
 #define PROF_TRACK 0.1f         /* how much a level outlier moves the operator level */
 #endif
+#ifndef NEWTX_MS
+#define NEWTX_MS 1500.0f        /* a silence this long starts a new transmission: the next
+                                   operator's speed is measured afresh (overs are 1-2 s apart) */
+#endif
+#ifndef PROF_DOT
+#define PROF_DOT 1.5f           /* ...and within this dot-length ratio (18 and 30 WPM: 1.67) */
+#endif
 #ifndef PROF_FIT
 #define PROF_FIT 0.8f           /* share of new marks fitting the last timing to keep it */
 #endif
@@ -826,7 +833,7 @@ static void prof_select(cwd_chan_t *c)
         const cwd_prof_t *p = &c->prof[k];
         if (!p->used || p->level <= 0 || p->dot <= 0) continue;
         float rl = ratio_hi(lv, p->level), rd = ratio_hi(sdot, p->dot);
-        if (rl > PROF_MATCH || rd > 1.7f) continue;
+        if (rl > PROF_MATCH || rd > PROF_DOT) continue;
         float dist = rl * rd;
         if (best < 0 || dist < bd) { best = k; bd = dist; }
     }
@@ -839,7 +846,7 @@ static void prof_select(cwd_chan_t *c)
         c->dot = p->dot; c->dash = p->dash; c->gap = p->gap; c->unit = p->unit; c->wmul = p->wmul;
         for (int i = 0; i < c->nev; i++) {
             if (c->ev[i] > 0) push_mark(c, c->ev[i]);
-            else if (-c->ev[i] <= 3000.0f) push_space(c, -c->ev[i]);
+            else if (-c->ev[i] <= NEWTX_MS) push_space(c, -c->ev[i]);
         }
         update_timing(c);
         adapt_word_gap(c);
@@ -861,7 +868,7 @@ static void prof_select(cwd_chan_t *c)
         c->nspaces = c->spos = 0;
         for (int i = 0; i < c->nev; i++) {
             if (c->ev[i] > 0) push_mark(c, c->ev[i]);
-            else if (-c->ev[i] <= 3000.0f) push_space(c, -c->ev[i]);
+            else if (-c->ev[i] <= NEWTX_MS) push_space(c, -c->ev[i]);
         }
         update_timing(c);
         c->wmul = WGAP_MIN;              /* its own word gap, from its own spaces */
@@ -929,7 +936,7 @@ static void on_mark(const cwd_t *d, cwd_chan_t *c, float m)
 static void on_space(const cwd_t *d, cwd_chan_t *c, float s)
 {
     c->last_space = s;
-    if (s > 3000.0f) {                 /* long silence: new transmission */
+    if (s > NEWTX_MS) {                 /* long silence: new transmission */
         if (use_thr(d)) {
             if (c->warm) replay(d, c);
             add_space(d, c, s, c->edge_t);
@@ -1016,6 +1023,12 @@ static void env_step(const cwd_t *d, cwd_chan_t *c, float e)
             if (c->open) {
                 if (c->conf) on_mark(d, c, dur);
                 else         on_space(d, c, dur);
+            } else if (!c->conf && dur > NEWTX_MS) {
+                /* a long silence that ended while the squelch was still shut
+                 * (it closes in the pause and opens a little after the
+                 * signal comes back): still a new transmission, so the next
+                 * operator's speed is measured afresh */
+                on_space(d, c, dur);
             } else if (use_thr(d)) {
                 c->tb[0].code = 1; c->tb[0].nel = 0;
             }

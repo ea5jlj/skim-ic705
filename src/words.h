@@ -22,6 +22,8 @@
  * identified on the band (may be 0 / nknown 0); they are preferred when
  * splitting and allow joining. Returns the length of out. */
 int wd_fix(const char *in, char *out, int max, const char *const *known, int nknown);
+/* 1 if the n letters at p are a word of the list or a CW word (QTH, TNX, K…) */
+int wd_known(const char *p, int n);
 
 /* Optional English and Spanish word list (format of tools/mkdict.py: idx[677] bucket
  * offsets into data). With it, split words are joined ("TH ERE" → "THERE")

@@ -589,6 +589,44 @@ static void spot(int k, float tone, const char *body, uint32_t now)
     }
 }
 
+#ifdef SKIM_HOST
+static float host_wpm[CWD_MAXCH];
+#endif
+/* A short line with nothing recognizable in it: no word of the list, no CW
+ * word, callsign, number, report or prosign ("NPT", "RJHJ", "GHGHK"). In the
+ * recordings almost all are noise or bits of a call cut at the start or end
+ * of a transmission; they are written to the log but not shown. */
+#define SHORT_LINE 6                    /* letters and figures */
+static int noise_line(const char *b)
+{
+    if (!cfg.clean) return 0;
+    int letters = 0;
+    for (const char *q = b; *q; q++) if ((*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9')) letters++;
+    if (letters >= SHORT_LINE) return 0;
+    while (*b) {
+        while (*b == ' ') b++;
+        const char *w = b;
+        while (*b && *b != ' ') b++;
+        int n = (int)(b - w), digits = 0, plain = 1;
+        if (!n) continue;
+        if (w[0] == '<') return 0;                                   /* prosign */
+        while (n && (w[n - 1] == '?' || w[n - 1] == '*')) n--;
+        for (int i = 0; i < n; i++) {
+            if (w[i] >= '0' && w[i] <= '9') digits++;
+            else if (w[i] < 'A' || w[i] > 'Z') plain = 0;
+        }
+        if (!n || !plain) continue;
+        if (digits && n <= 4) return 0;                              /* 73, 5NN, 599, 14, A4 */
+        if (n >= 3 && (w[0] == '5' || w[0] == 'E') && w[1] == 'N' && w[2] == 'N') return 0;   /* 5NNA4, ENNA4 */
+        char t[CS_LEN + 1]; int m = n > CS_LEN ? CS_LEN : n;
+        for (int i = 0; i < m; i++) t[i] = w[i];
+        t[m] = 0;
+        if (n <= CS_LEN && cs_is_call(t)) return 0;
+        if (!digits && wd_known(w, n)) return 0;
+    }
+    return 1;
+}
+
 static void send_line(int k, float tone)
 {
     if (ch[k].ln == 0) return;
@@ -622,6 +660,7 @@ static void send_line(int k, float tone)
         if (cfg.clean) { if (clean_text(fixed, body, 120, 1) < 2) { ch[k].ln = 0; return; } }   /* noise the split freed: "III CQ DX" */
         else scpy(body, fixed);
     }
+    int hide = noise_line(body);
     /* the callsign logic reads the finished line, with its spacing fixed */
     cs_feed(CS(k), body);
     cs_feed(CS(k), " ");
@@ -641,7 +680,7 @@ static void send_line(int k, float tone)
         *p++ = ':'; *p++ = ' ';
     }
     p = scpy(p, body);
-    if (cfg.decode) icap_decode_out(out);
+    if (cfg.decode && !hide) icap_decode_out(out);
     if (log_fd >= 0) {                         /* log: time + line + uncleaned text */
         char lg[300], *q = lg;
         struct icap_time t;
@@ -650,6 +689,11 @@ static void send_line(int k, float tone)
         *q++ = ' ';
         q = scpy(q, out);
         if (cfg.clean || cfg.words) { q = scpy(q, "  | "); q = sint(q, (int)(tone + 0.5f), 0); *q++ = ' '; q = scpy(q, ch[k].line); }
+        if (hide) q = scpy(q, "  (hidden)");
+#ifdef SKIM_HOST
+        q = scpy(q, "  ~snr="); q = sint(q, snr_db(ch[k].snr), 0);   /* simulator only: to study lines */
+        q = scpy(q, " wpm="); q = sint(q, (int)(host_wpm[k] + 0.5f), 0);
+#endif
         *q++ = '\r'; *q++ = '\n';
         icap_write(log_fd, lg, (uint32_t)(q - lg));
     }
@@ -1034,7 +1078,13 @@ int app_main(const struct icap_svc *svc)
             for (int k = 0; k < cwd_channels(d); k++) {
                 if (!(mask & (1u << k))) continue;
                 int m = cwd_take(d, k, txt, sizeof txt);
-                if (m > 0) { cwd_status_t s; cwd_status(d, k, &s); ch[k].snr = s.snr; add_text(k, txt, s.tone_hz, now); }
+                if (m > 0) {
+                    cwd_status_t s; cwd_status(d, k, &s); ch[k].snr = s.snr;
+#ifdef SKIM_HOST
+                    host_wpm[k] = s.wpm;
+#endif
+                    add_text(k, txt, s.tone_hz, now);
+                }
             }
             icap_yield();               /* after every 20 ms block: the radio's UI stays responsive */
         }
@@ -1066,7 +1116,12 @@ int app_main(const struct icap_svc *svc)
                 /* not while the decoder holds this channel's first elements of a
                  * new transmission: their text joins this line ("E" + "A5RJ") */
                 cwd_status_t s; cwd_status(d, k, &s);
-                if (!s.held || now - ch[k].last_ms > 4u * (uint32_t)cfg.pause) send_line(k, ch[k].tone);
+                /* slow CW: one long letter (J, 0) and its gap take up to 22 units,
+                 * more than the pause at 12 wpm: do not cut a word in two */
+                uint32_t wait = (uint32_t)cfg.pause;
+                if (s.wpm > 3.0f) { uint32_t u = (uint32_t)(1200.0f / s.wpm); if (22u * u > wait) wait = 22u * u; }
+                if (now - ch[k].last_ms <= wait) continue;
+                if (!s.held || now - ch[k].last_ms > 4u * wait) send_line(k, ch[k].tone);
             }
         if (now - t_rate >= 1000u) { rate = got; got = 0; t_rate = now; spot_flush(now, 0); }
         if (now - t_load >= 60000u && audio_n > 0) {

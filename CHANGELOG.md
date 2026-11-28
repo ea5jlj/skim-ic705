@@ -2,6 +2,19 @@
 
 Improvements and fixes to SKIM and the decoder, newest first. Each entry says what changed and, where it matters, how it was checked.
 
+## 2026-11-28 — start of each over, steadier labels, noise lines
+
+### Fixes
+
+- **The first word of an over when the other station sends at another speed.** In a QSO on one frequency the decoder measures each operator's speed again at the start of each over. That only happened after more than 3 s of silence, and only if the channel was open when the signal came back. But the channel shuts in the pause and opens a little after the signal returns, so the check was almost never made: the first letters of the new operator were read with the other one's timing (`DH1ABC` or `1ABC` for DL1ABC at 30 WPM after 18 WPM, `T ET 5 JLJ` for EA5JLJ). Now a silence of 1.5 s or more starts a new over even if the channel was shut, and two operators count as the same one only if their dots differ by less than 1.5 times (it was 1.7, and 18 against 30 WPM is 1.67). In synthetic QSOs at 18/30, 15/28 and 25/35 WPM with 1 to 5 s between overs, the first call of each over now comes out whole every time (before: 1 to 11 of 12); at equal speeds nothing changes. On the 19 recordings: 1.7 % more letters in real words and callsigns, IT9BOR and K1TZQ labelled right. The noise benchmark is unchanged.
+- **Slow CW cut in the middle of a word.** A line closed after `pause` ms with no new text (1500 by default), but at 12 WPM one long letter (J, 0) and its gap take up to 2.2 s, so `EA5JLJ` came out as `EA5JL` + `J DE DL`. A line now waits at least 22 dot lengths.
+
+### Improvements
+
+- **Short noise lines are no longer shown.** A line of fewer than 6 letters and figures with nothing recognisable in it — no word of the list, CW word, callsign, number, report or prosign (`NPT`, `RJHJ`, `GHGHK`) — is written to the log with `(hidden)` but not shown on the DECODE screen. In the 19 recordings these are 11 % of the lines, almost all noise or bits of a call; lines with noise among those shown go from 31 % to 26 %.
+
+- **Steadier label for a station calling CQ.** A call right after CQ, TEST or DE was always taken at once, so every misreading of a station calling CQ over and over changed its label (`N4T`, `N4E`, `N4N`, `N4B` for N4BP in CQ WW CW). Such a call now replaces the label only when it has more support than the label, not counting the bonus CQ / DE gives it, or when it is from another prefix or call area (another station on the frequency). A call missing its last letter (`N4B` of N4BP) now backs the full call, as one missing its first letter already did; not when the extra letter is E or T, which is more often a stray dot or dash after the call. In the recordings: N4BP keeps its label, and `YP4MCSM`, `DL1M` / `DL1NRL`, `G4FNE` / `G4EL` become YP40CSM, DL1MRL and G4FNL.
+
 ## 2026-11-28 — CQ WW CW fixes, question marks
 
 ### Fixes

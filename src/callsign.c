@@ -123,17 +123,24 @@ static int cut_of(const char *a, const char *b)
     return 1;
 }
 
-/* a is b without its first letter (B5BRZ of EB5BRZ, K2HMU of IK2HMU): the
- * first dot or dash of a call is often lost in a pile-up, while a stray
- * element joined to the front of a call is rare (the gap splits it off) */
+/* a is b without its first or its last letter (B5BRZ of EB5BRZ, K2HMU of
+ * IK2HMU, N4B of N4BP): the first or last dot or dash of a call is often
+ * lost with weak signals and in pile-ups, while a stray element joined to a
+ * call is rare (the gap splits it off; K, BK, TU… are cut by token()) */
 static int lead_of(const char *a, const char *b)
 {
-    return slen(b) == slen(a) + 1 && seq(a, b + 1);
+    int na = slen(a);
+    if (slen(b) != na + 1) return 0;
+    if (seq(a, b + 1)) return 1;
+    if (b[na] == 'E' || b[na] == 'T') return 0;      /* EA5JLJE: a stray dot after the call */
+    for (int i = 0; i < na; i++) if (a[i] != b[i]) return 0;
+    return 1;
 }
 
 /* score plus support from close variants (decodes with one error, or cut
- * short). A call missing its first letter backs the full call in full and
- * gets nothing back from it, so the full call wins once it has been seen. */
+ * short). A call missing its first or last letter backs the full call in
+ * full and gets nothing back from it, so the full call wins once it has been
+ * seen. */
 static float support(const cs_t *s, int k)
 {
     float v = s->c[k].score;
@@ -147,8 +154,32 @@ static float support(const cs_t *s, int k)
     return v;
 }
 
-static void decide(cs_t *s, const char *forced)
+/* same prefix and call-area digit: N4T and N4BP, not N4T and K4T */
+static int same_area(const char *a, const char *b)
 {
+    for (int i = 0; a[i] && b[i] && i < CS_LEN; i++) {
+        if (a[i] != b[i]) return 0;
+        if (i > 0 && is_dg(a[i])) return 1;
+    }
+    return 0;
+}
+
+static float support_of(const cs_t *s, const char *call)
+{
+    for (int i = 0; i < CS_CANDS; i++) if (s->c[i].call[0] && seq(s->c[i].call, call)) return support(s, i);
+    return 0;
+}
+
+static void decide(cs_t *s, const char *forced, float bonus)
+{
+    /* after CQ / TEST / DE the call is taken at once, unless it is a weaker
+     * reading of the same area as the call shown: a station calling CQ over
+     * and over gets misread (N4T, N4E for N4BP), another station on the
+     * frequency usually has another prefix. The bonus the CQ / DE gave the
+     * new reading does not count here: both were sent after CQ. */
+    if (forced && s->best[0] && !seq(forced, s->best) && same_area(forced, s->best) &&
+        support_of(s, s->best) > support_of(s, forced) - bonus)
+        forced = 0;
     if (forced) { scpy(s->best, forced, CS_LEN + 1); return; }
     int k = -1; float bk = 0;
     for (int i = 0; i < CS_CANDS; i++) {
@@ -172,6 +203,7 @@ static void token(cs_t *s, const char *t0)
 {
     const char *p1 = s->tok[0], *p2 = s->tok[1];
     const char *forced = 0;
+    float bonus = 0;
     const char *t = t0;
 
     /* known callsign with an ending stuck to it: DL1ABCBK, EA4XYZK, F5XYZTU… */
@@ -191,9 +223,9 @@ static void token(cs_t *s, const char *t0)
 
     if (cs_is_call(t)) {
         bump(s, t, 1.0f);
-        if (seq(p1, "DE")) { bump(s, t, 4.0f); forced = t; }
+        if (seq(p1, "DE")) { bump(s, t, 4.0f); forced = t; bonus = 4.0f; }
         else if (seq(p1, "CQ") || ((seq(p1, "TEST") || seq(p1, "DX") || seq(p1, "POTA") || seq(p1, "SOTA")) && seq(p2, "CQ"))) {
-            bump(s, t, 3.0f); forced = t;
+            bump(s, t, 3.0f); forced = t; bonus = 3.0f;
         }
         else if (seq(p1, "TU") || seq(p1, "TEST")) bump(s, t, 2.0f);
         else if (seq(p2, "CQ") || seq(p2, "DE")) bump(s, t, 2.0f);  /* CQ/DE with something misdecoded in between */
@@ -230,7 +262,7 @@ static void token(cs_t *s, const char *t0)
     scpy(s->tok[2], s->tok[1], CS_LEN + 4);
     scpy(s->tok[1], s->tok[0], CS_LEN + 4);
     scpy(s->tok[0], t, CS_LEN + 4);
-    decide(s, forced);
+    decide(s, forced, bonus);
 }
 
 void cs_reset(cs_t *s)
