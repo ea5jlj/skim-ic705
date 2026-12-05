@@ -24,6 +24,11 @@
 int wd_fix(const char *in, char *out, int max, const char *const *known, int nknown);
 /* 1 if the n letters at p are a word of the list or a CW word (QTH, TNX, K…) */
 int wd_known(const char *p, int n);
+/* how word-like the letters at p are: average log P of their pairs x 16 (about -35
+ * for words and calls, -48 or lower for noise like GHGHK); 0 if p has other characters */
+int wd_plaus(const char *p, int n);
+/* 1 if a word of the list or a CW word (3 letters or more) is inside p */
+int wd_has_word(const char *p, int n);
 
 /* Optional English and Spanish word list (format of tools/mkdict.py: idx[677] bucket
  * offsets into data). With it, split words are joined ("TH ERE" → "THERE")

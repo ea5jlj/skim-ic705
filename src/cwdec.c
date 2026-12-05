@@ -76,6 +76,12 @@ extern void cwd_dbg(const char *what, float a, float b, float c, float e);
 #ifndef WARM_N
 #define WARM_N 12
 #endif
+#ifndef KEY_FLOOR
+#define KEY_FLOOR 4.0f          /* QSB: while keying the level may fall to this many times the noise... */
+#endif
+#ifndef KEY_TAU_U
+#define KEY_TAU_U 16.0f         /* ...with this time constant, in units */
+#endif
 #ifndef FILT_DIV
 #define FILT_DIV 9.0f           /* filter tau = unit / FILT_DIV */
 #endif
@@ -985,6 +991,14 @@ static void env_step(const cwd_t *d, cwd_chan_t *c, float e)
     } else {
         c->noise += (e - c->noise) * (e < c->noise ? 0.02f : 0.004f);
         c->sig += (c->noise - c->sig) * 0.0005f;
+        /* QSB: while keying (within a word gap of the last edge) the level
+         * falls back faster, towards a floor over the noise, so the marks of
+         * a fading signal still cross the threshold. In a pause it stays,
+         * and the noise never turns into marks. */
+        if ((float)(c->t - c->edge_t) < 7.0f * c->unit && c->unit > 0) {
+            float fl = KEY_FLOOR * c->noise;
+            if (c->sig > fl) c->sig += (fl - c->sig) / (KEY_TAU_U * c->unit);
+        }
     }
     if (c->sig < c->noise) c->sig = c->noise;
     if (c->noise < 1e-9f) c->noise = 1e-9f;
@@ -1388,6 +1402,13 @@ int cwd_take(cwd_t *d, int ch, char *out, int outmax)
 }
 
 int cwd_channels(const cwd_t *d) { return d->nch; }
+
+const char *cwd_morse(char c)
+{
+    for (unsigned i = 0; i < sizeof MORSE / sizeof MORSE[0]; i++)
+        if (MORSE[i].txt[0] == c && !MORSE[i].txt[1]) return MORSE[i].pat;
+    return 0;
+}
 
 void cwd_status(const cwd_t *d, int ch, cwd_status_t *s)
 {

@@ -39,5 +39,11 @@ const char *cs_peer(const cs_t *s);
 int  cs_cq(const cs_t *s);
 /* 1 if the word follows the callsign formation rules */
 int  cs_is_call(const char *w);
+/* 1 if a and b differ by one character (changed, added or missing) */
+int  cs_near1(const char *a, const char *b);
+/* evidence for call on this channel (its score plus close variants); 0 if never seen */
+float cs_support(const cs_t *s, const char *call);
+/* the score of call itself on this channel, without its close variants; 0 if never seen */
+float cs_score(const cs_t *s, const char *call);
 
 #endif

@@ -256,3 +256,32 @@ a: wooden worried worth wrong young/er
 = readily recently regularly relatively seriously significantly similarly simply slightly slowly
 = somehow somewhat specifically strongly suddenly totally truly typically ultimately unfortunately
 = usually widely wholly
+
+# ---- first names often sent in QSOs ("NAME HR JOHN"), 3 letters or more,
+# accents removed as in CW
+= john jon bob rob robert bill will william jim jimmy james joe joseph tom thomas mike michael
+= dave david dan daniel steve steven stephen paul peter pete mark marc frank fred ken kenneth
+= ron ronald don donald gary larry jerry terry barry harry henry jack jake rick richard dick
+= ray roy roger walt walter ted ed eddie andy andrew tony anthony chris christopher matt matthew
+= nick nicholas pat patrick phil philip sam samuel tim timothy ben benjamin alan allan allen
+= art arthur bert carl charles charlie chuck doug douglas earl eric gene george glen glenn greg
+= hal howard ian ivan jeff jeffrey joel johnny keith kevin lee leo len leonard lou louis luke
+= mal max mel neil norm norman ollie oscar owen ralph ross russ russell scott sid stan stanley
+= stu stuart ted ted vic victor wally wayne bruce brian bryan colin derek dennis frankie graham
+= hans helmut horst heinz klaus jurgen gunter gunther dieter werner wolfgang wolf uwe rolf ralf
+= karl kurt fritz franz gerd gerhard manfred bernd bernhard peter detlef dirk jens jorg joerg
+= lutz rudi rudolf siegfried stefan thomas ulrich ulli volker walter willi wilfried axel
+= sven lars nils olaf olav per bjorn erik jan jens kjell leif ole tor ture ake goran
+= gianni giovanni giuseppe franco mario marco paolo luca luigi sergio roberto alberto claudio
+= enzo fabio massimo maurizio stefano andrea angelo antonio carlo enrico gino pino renato
+= jean pierre jacques michel alain bernard claude didier gerard guy henri louis marcel patrick
+= philippe serge yves francois thierry pascal olivier christian
+= pablo pedro juan jose luis carlos manuel miguel antonio francisco javier jesus angel rafael
+= alberto alfonso andres diego emilio enrique fernando felipe ignacio jaime jorge julio lorenzo
+= ramon ricardo salvador santiago sergio vicente xavier joan jordi josep pau pere toni
+= jan janusz jerzy jozef krzysztof marek piotr tomasz wojciech zbigniew andrzej stanislaw
+= ivan igor oleg sergei sergey vlad vladimir yuri alex alexander alexey andrei andrej boris
+= dmitri dima mikhail misha nikolai pavel viktor vasily yaroslav milan miro mirek jiri josef
+= pavel petr vaclav zdenek ladislav lubos laszlo istvan janos gabor zoltan tibor ferenc
+= maria mary anne anna ann jane jenny joan kate karen linda lisa susan sue nancy carol helen
+= elena eva ingrid heidi monika petra sabine ute birgit carmen ana isabel lucia marta rosa

@@ -196,6 +196,8 @@ unsigned cwd_flush(cwd_t *d);
 /* Copies (and consumes) channel ch's new text. Returns its length. */
 int  cwd_take(cwd_t *d, int ch, char *out, int outmax);
 int  cwd_channels(const cwd_t *d);
+/* dots and dashes of a character (".-" for 'A'), 0 if it has none */
+const char *cwd_morse(char c);
 void cwd_status(const cwd_t *d, int ch, cwd_status_t *s);
 
 #endif

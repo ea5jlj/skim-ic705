@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Copyright (c) 2026 Pablo Torres, EA5JLJ. See LICENSE. */
 #include "words.h"
+#include "bigram.h"
 #include "callsign.h"
 
 #define TOKMAX 80              /* longest token that is examined */
@@ -242,10 +243,10 @@ static int dict_split(const char *p, int n, char *o)
     for (int i = 1; i <= n; i++) {
         for (int j = (i > 16 ? i - 16 : 0); j < i; j++) {
             if (np[j] < 0) continue;
-            int m = i - j, tail = 0;
+            int m = i - j, tail = 0, named = 0;
             int ok = (m >= 2 && is_word(p + j, m)) || is_number(p + j, m) || is_cutnum(p + j, m) ||
                      (m == 1 && (p[j] == 'A' || p[j] == 'I'));
-            if (!ok && i == n && m >= 4 && last[j] >= 0) {
+            if (i == n && m >= (ok ? 3 : 4) && last[j] >= 0) {
                 /* a name, a place or a value at the end: after QTH, NOMBRE or NR
                  * (never inside words); after NAME, RIG, PWR or WX followed by IS / ES
                  * ("RIG IS YAESUFT"; not ANT or OP: ANTISEPTIC, OPISTHOGRAPH); or after DR or NAME behind two
@@ -267,7 +268,8 @@ static int dict_split(const char *p, int n, char *o)
                 if ((free_ || strict) && !starts_conn) {
                     int al = 1;
                     for (int k = j; k < i; k++) if (!is_al(p[k])) al = 0;
-                    ok = tail = al;
+                    if (!ok) ok = tail = al;
+                    else named = al;     /* a name of the list there ("DR DEREK", "ES PABLO"): it anchors too */
                 }
             }
             if (!ok) continue;
@@ -279,8 +281,8 @@ static int dict_split(const char *p, int n, char *o)
             if (np[i] < 0 || c < cost[i]) {
                 np[i] = np[j] + 1; cost[i] = c; from[i] = j; last[i] = j; one[i] = one[j] | (m == 1);
                 lng[i] = lng[j] | (m >= 4 && !tail);
-                big[i] = big[j] | tail | is_cutnum(p + j, m) | (m >= 3 && !anchor(p + j, m) && !is_number(p + j, m));
-                anc[i] = anc[j] | anchor(p + j, m) | is_number(p + j, m) | is_cutnum(p + j, m) | tail;
+                big[i] = big[j] | tail | named | is_cutnum(p + j, m) | (m >= 3 && !anchor(p + j, m) && !is_number(p + j, m));
+                anc[i] = anc[j] | anchor(p + j, m) | is_number(p + j, m) | is_cutnum(p + j, m) | tail | named;
             }
         }
     }
@@ -502,6 +504,31 @@ static int add_line_calls(const char *text, const char **kl, int nkl, int maxk, 
         kl[nkl++] = lc[nlc++];
     }
     return nkl;
+}
+
+/* average log P of the letter pairs x 16 (bigram.c); 0 if p has other characters */
+int wd_plaus(const char *p, int n)
+{
+    int prev = 27, sum = 0;
+    for (int i = 0; i <= n; i++) {
+        int c;
+        if (i == n) c = 27;
+        else if (p[i] >= 'A' && p[i] <= 'Z') c = p[i] - 'A';
+        else if (p[i] >= '0' && p[i] <= '9') c = 26;
+        else return 0;
+        sum += bg_lp[prev][c];
+        prev = c;
+    }
+    return sum / (n + 1);
+}
+
+/* a word of the list or a CW word of 3 letters or more inside p ("TNXFO", "MYQTHI") */
+int wd_has_word(const char *p, int n)
+{
+    for (int i = 0; i + 3 <= n; i++)
+        for (int j = i + 3; j <= n && j - i <= 17; j++)
+            if (wd_known(p + i, j - i)) return 1;
+    return 0;
 }
 
 int wd_known(const char *p, int n)

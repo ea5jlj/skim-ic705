@@ -592,6 +592,158 @@ static void spot(int k, float tone, const char *body, uint32_t now)
 #ifdef SKIM_HOST
 static float host_wpm[CWD_MAXCH];
 #endif
+/* Noise words: 3 to 8 letters and figures that are not a word of the list, a
+ * CW word, a callsign, a number or a report, have none of these inside, and
+ * whose letter pairs are rare in words and calls (wd_plaus): "GHGHK", "ZTEBJ".
+ * On synthetic bands with known text this takes out about a fifth of the noise
+ * shown and no right word. */
+#ifndef NOISE_LP
+#define NOISE_LP (-48)                  /* wd_plaus below this: noise (average log P -3.0) */
+#endif
+static int in_call(const char *w, int n, const char *const *known, int nk)
+{
+    for (int k = 0; k < nk; k++)                     /* VHN of N5VHN: a piece of a call heard here */
+        for (const char *c = known[k]; *c; c++) {
+            int i = 0;
+            while (i < n && c[i] == w[i]) i++;
+            if (i == n) return 1;
+        }
+    return 0;
+}
+
+static int noise_word(const char *w, int n, const char *const *known, int nk)
+{
+    while (n && w[n - 1] == '?') n--;
+    if (n < 3 || n > 8) return 0;
+    int digits = 0;
+    for (int i = 0; i < n; i++) {
+        if (w[i] >= '0' && w[i] <= '9') digits++;
+        else if (w[i] < 'A' || w[i] > 'Z') return 0;
+    }
+    if (digits == n || (digits && n <= 4)) return 0;                 /* 599, 14, A4, 5NN */
+    for (int i = 0; i + 1 < n; i++) if (w[i] == 'N' && w[i + 1] == 'N') return 0;   /* SNN, HNN5: a report */
+    for (int i = 1; i + 1 < n; i++)                                  /* a call or its end: 2YFT, IK2Y */
+        if (w[i] >= '0' && w[i] <= '9' && w[i + 1] >= 'A' && w[i + 1] <= 'Z' && (i == 0 || w[i - 1] >= 'A' || i == 1)) return 0;
+    if (w[0] >= '0' && w[0] <= '9') return 0;
+    char t[CS_LEN + 1]; int m = n > CS_LEN ? CS_LEN : n;
+    for (int i = 0; i < m; i++) t[i] = w[i];
+    t[m] = 0;
+    if (cs_is_call(t) || wd_known(w, n) || wd_has_word(w, n) || in_call(w, n, known, nk)) return 0;
+    return wd_plaus(w, n) < NOISE_LP;
+}
+
+/* Misreadings put right on the shown line. Weak and fading signals lose a dot
+ * or a dash, or split a letter, far more often than they gain one, so a word
+ * one or two elements away (dots, dashes, letter breaks) from a word that is
+ * expected here is taken for it:
+ *   - the channel's own call, when it is well established (SA8IB, OH1VE,
+ *     TAU7WW for HA8IB, OH1VR, YU7WW): a label read wrong itself must not
+ *     pull the right reading to it;
+ *   - TEST while the station calls CQ (EEST, AEST, TES);
+ *   - a report: 5NN (IINN, HNN, 5NI).
+ * Never a word that is already recognized (a word, a call, a cut number). */
+#ifndef FIX_CALLS
+#define FIX_CALLS 1
+#endif
+#ifndef FIX_RATIO
+#define FIX_RATIO 3.0f                  /* the call has this many times the score of the reading... */
+#endif
+#ifndef FIX_MIN
+#define FIX_MIN 4.0f                    /* ...plus this */
+#endif
+static int el_str(const char *w, int n, char *o, int max)   /* "TEST" -> "-|.|...|-" */
+{
+    int on = 0;
+    for (int i = 0; i < n; i++) {
+        const char *m = cwd_morse(w[i]);
+        if (!m) return -1;
+        if (i && on < max) o[on++] = '|';
+        while (*m && on < max) o[on++] = *m++;
+    }
+    return on < max ? on : -1;
+}
+
+static int el_dist(const char *a, int na, const char *b)   /* edits of dots, dashes and breaks */
+{
+    char x[40], y[40];
+    int n = el_str(a, na, x, sizeof x), m = el_str(b, slen(b), y, sizeof y);
+    if (n < 0 || m < 0) return 99;
+    int d[41];
+    for (int j = 0; j <= m; j++) d[j] = j;
+    for (int i = 1; i <= n; i++) {
+        int diag = d[0]; d[0] = i;
+        for (int j = 1; j <= m; j++) {
+            int t = d[j], v = diag + (x[i - 1] != y[j - 1]);
+            if (d[j] + 1 < v) v = d[j] + 1;
+            if (d[j - 1] + 1 < v) v = d[j - 1] + 1;
+            d[j] = v; diag = t;
+        }
+    }
+    return d[m];
+}
+
+static int cut_figures(const char *w, int n)          /* 14, A4, 2T: a zone or a number */
+{
+    if (n > 3) return 0;
+    for (int i = 0; i < n; i++) { char c = w[i]; if (!((c >= '0' && c <= '9') || c == 'A' || c == 'T' || c == 'N' || c == 'E' || c == 'U')) return 0; }
+    return 1;
+}
+
+static void fix_calls(char *b, int bn, const cs_t *cs, const char *call)
+{
+    char out[120]; int on = 0;
+    const char *p = b;
+    int cl = slen(call), cq = cs_cq(cs);
+    while (*p) {
+        while (*p == ' ') p++;
+        const char *w = p;
+        while (*p && *p != ' ') p++;
+        int n = (int)(p - w);
+        if (!n) continue;
+        const char *use = 0;
+        int m = n;
+        while (m && w[m - 1] == '?') m--;
+        char t[CS_LEN + 1];
+        if (m >= 3 && m <= CS_LEN) {
+            for (int i = 0; i < m; i++) t[i] = w[i];
+            t[m] = 0;
+            int is_call = cs_is_call(t);
+            /* the channel's own call, only when well established here */
+            if (cl && m >= 4 && !tok_is(w, m, call) &&
+                (cs_near1(t, call) || el_dist(w, m, call) <= (cl <= 4 ? 1 : 2)) &&
+                cs_support(cs, call) >= FIX_RATIO * cs_score(cs, t) + FIX_MIN) use = call;
+            else if (!is_call && !wd_known(w, m) && !cut_figures(w, m) &&
+                     !((w[0] == '5' || w[0] == 'E') && w[1] == 'N' && w[2] == 'N')) {
+                if (cq && (w[0] == 'T' || w[0] == 'E' || w[0] == 'A') && el_dist(w, m, "TEST") <= (m >= 4 ? 1 : 2)) use = "TEST";
+                else if (m <= 4 && (w[0] == '5' || (w[m - 2] == 'N' && (w[m - 1] == 'N' || w[m - 1] == 'T')) ||
+                                    (w[m - 2] == 'T' && w[m - 1] == 'N')) && el_dist(w, m, "5NN") <= 1) use = "5NN";
+            }
+        }
+        if (on && on < (int)sizeof out - 1) out[on++] = ' ';
+        if (use) { for (const char *c = use; *c && on < (int)sizeof out - 1; c++) out[on++] = *c;
+                   for (int i = m; i < n && on < (int)sizeof out - 1; i++) out[on++] = w[i]; }
+        else for (int i = 0; i < n && on < (int)sizeof out - 1; i++) out[on++] = w[i];
+    }
+    out[on] = 0;
+    if (on < bn) scpy(b, out);
+}
+
+static void drop_noise_words(char *b, const char *const *known, int nk)
+{
+    char *o = b;
+    const char *p = b;
+    while (*p) {
+        while (*p == ' ') p++;
+        const char *w = p;
+        while (*p && *p != ' ') p++;
+        int n = (int)(p - w);
+        if (!n || noise_word(w, n, known, nk)) continue;
+        if (o != b) *o++ = ' ';
+        for (int i = 0; i < n; i++) *o++ = w[i];
+    }
+    *o = 0;
+}
+
 /* A short line with nothing recognizable in it: no word of the list, no CW
  * word, callsign, number, report or prosign ("NPT", "RJHJ", "GHGHK"). In the
  * recordings almost all are noise or bits of a call cut at the start or end
@@ -648,20 +800,29 @@ static void send_line(int k, float tone)
     char body[120];
     if (cfg.clean) { if (clean_text(ch[k].line, body, 80, !cfg.words) < 2) { ch[k].ln = 0; return; } }
     else scpy(body, ch[k].line);
+    const char *known[2 * NSTN]; int nk = 0;     /* the callsigns heard here */
+    for (int i = 0; i < NSTN; i++) {
+        if (!stn[i].used) continue;
+        if (cs_best(&stn[i].cs)[0]) known[nk++] = cs_best(&stn[i].cs);
+        if (cs_peer(&stn[i].cs)[0]) known[nk++] = cs_peer(&stn[i].cs);
+    }
     if (cfg.words) {                    /* word spacing: "CQCQDEEA4XYZ" → "CQ CQ DE EA4XYZ" */
-        const char *known[2 * NSTN]; int nk = 0;
-        for (int i = 0; i < NSTN; i++) {
-            if (!stn[i].used) continue;
-            if (cs_best(&stn[i].cs)[0]) known[nk++] = cs_best(&stn[i].cs);
-            if (cs_peer(&stn[i].cs)[0]) known[nk++] = cs_peer(&stn[i].cs);
-        }
         char fixed[120];
         wd_fix(body, fixed, sizeof fixed, known, nk);
         if (cfg.clean) { if (clean_text(fixed, body, 120, 1) < 2) { ch[k].ln = 0; return; } }   /* noise the split freed: "III CQ DX" */
         else scpy(body, fixed);
     }
+#if NOISE_LP < 0
+    if (cfg.clean) { drop_noise_words(body, known, nk); if (slen(body) < 2) { ch[k].ln = 0; return; } }
+#endif
     int hide = noise_line(body);
-    /* the callsign logic reads the finished line, with its spacing fixed */
+    char shown[120];                    /* the line shown: misread calls put right (decided */
+    scpy(shown, body);                  /* before this line is counted as evidence) */
+#if FIX_CALLS
+    if (cfg.clean && cfg.calls) fix_calls(shown, (int)sizeof shown, CS(k), chan_call(k));
+#endif
+    /* the callsign logic and the spots read the line as decoded, so a fix
+     * never feeds back into the label */
     cs_feed(CS(k), body);
     cs_feed(CS(k), " ");
     spot(k, tone, body, icap_ticks());
@@ -679,7 +840,7 @@ static void send_line(int k, float tone)
         if (peer[0]) { *p++ = '>'; p = scpy(p, peer); }
         *p++ = ':'; *p++ = ' ';
     }
-    p = scpy(p, body);
+    p = scpy(p, shown);
     if (cfg.decode && !hide) icap_decode_out(out);
     if (log_fd >= 0) {                         /* log: time + line + uncleaned text */
         char lg[300], *q = lg;

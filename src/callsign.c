@@ -93,6 +93,7 @@ static void bump(cs_t *s, const char *call, float d)
 }
 
 /* one edit away (one character changed, inserted or deleted)? */
+int cs_near1(const char *a, const char *b);
 static int near1(const char *a, const char *b)
 {
     int na = slen(a), nb = slen(b);
@@ -299,6 +300,13 @@ void cs_feed(cs_t *s, const char *text)
 }
 
 const char *cs_best(const cs_t *s) { return s->best; }
+int cs_near1(const char *a, const char *b) { return near1(a, b); }
+float cs_support(const cs_t *s, const char *call) { return support_of(s, call); }
+float cs_score(const cs_t *s, const char *call)
+{
+    for (int i = 0; i < CS_CANDS; i++) if (s->c[i].call[0] && seq(s->c[i].call, call)) return s->c[i].score;
+    return 0;
+}
 
 const char *cs_peer(const cs_t *s)
 {
