@@ -728,8 +728,52 @@ static void fix_calls(char *b, int bn, const cs_t *cs, const char *call)
     if (on < bn) scpy(b, out);
 }
 
-static void drop_noise_words(char *b, const char *const *known, int nk)
+/* A word heard a third time on the same channel is no noise: a contest or
+ * club name ("CQ PCC OL7J TEST") comes in every call, while noise almost never
+ * comes out the same three times (a misread piece of a call may come twice).
+ * Words made only of E T I S H M N A 5 do not count: noise repeats those. */
+#define REP_N 24
+static struct { uint16_t h; uint8_t who, n; } rep[REP_N];   /* who: the station slot */
+static int rep_i;
+static int repeated(const char *w, int n, int who)
 {
+    uint32_t h = 2166136261u;            /* FNV-1a, kept to 16 bits */
+    int strong = 0;
+    for (int i = 0; i < n; i++) {
+        h = (h ^ (uint8_t)w[i]) * 16777619u;
+        int weak = 0;
+        for (const char *q = "ETISHMNA5"; *q; q++) if (*q == w[i]) weak = 1;
+        if (!weak) strong = 1;
+    }
+    if (!strong) return 0;
+    h = (h ^ (h >> 16)) | 1;              /* never 0: 0 is a free slot */
+    int seen = 0;
+    for (int i = 0; i < REP_N; i++)
+        if (rep[i].h == (uint16_t)h && rep[i].who == who) { rep[i].h = 0; seen = rep[i].n; }   /* moved to the newest place below */
+    rep[rep_i].h = (uint16_t)h; rep[rep_i].who = (uint8_t)who; rep[rep_i].n = (uint8_t)(seen < 9 ? seen + 1 : 9);
+    rep_i = (rep_i + 1) % REP_N;
+    return seen >= 2;
+}
+
+/* Five-figure groups (practice and code transmissions: "CZIXQ BXSJW 47596")
+ * are the text itself: a line with three or more is left as it is. */
+static int groups_line(const char *p)
+{
+    int g = 0;
+    while (*p) {
+        while (*p == ' ') p++;
+        int n = 0, plain = 1;
+        for (; p[n] && p[n] != ' '; n++)
+            if (!((p[n] >= 'A' && p[n] <= 'Z') || (p[n] >= '0' && p[n] <= '9'))) plain = 0;
+        if (n == 5 && plain) g++;
+        p += n;
+    }
+    return g >= 3;
+}
+
+static void drop_noise_words(char *b, const char *const *known, int nk, int who)
+{
+    if (groups_line(b)) return;
     char *o = b;
     const char *p = b;
     while (*p) {
@@ -737,7 +781,7 @@ static void drop_noise_words(char *b, const char *const *known, int nk)
         const char *w = p;
         while (*p && *p != ' ') p++;
         int n = (int)(p - w);
-        if (!n || noise_word(w, n, known, nk)) continue;
+        if (!n || (noise_word(w, n, known, nk) && !repeated(w, n, who))) continue;
         if (o != b) *o++ = ' ';
         for (int i = 0; i < n; i++) *o++ = w[i];
     }
@@ -813,7 +857,7 @@ static void send_line(int k, float tone)
         else scpy(body, fixed);
     }
 #if NOISE_LP < 0
-    if (cfg.clean) { drop_noise_words(body, known, nk); if (slen(body) < 2) { ch[k].ln = 0; return; } }
+    if (cfg.clean) { drop_noise_words(body, known, nk, ch_st[k]); if (slen(body) < 2) { ch[k].ln = 0; return; } }
 #endif
     int hide = noise_line(body);
     char shown[120];                    /* the line shown: misread calls put right (decided */

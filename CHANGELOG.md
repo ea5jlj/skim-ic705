@@ -2,6 +2,12 @@
 
 Improvements and fixes to SKIM and the decoder, newest first. Each entry says what changed and, where it matters, how it was checked.
 
+## 2026-12-06 — contest names and code groups kept
+
+### Fixes
+
+- **Contest names and code groups were left out as noise.** The noise-word filter of 2026-12-05 took out `PCC`, the name of a contest that stations sent in every CQ (`CQ PCC OL7J OL7J TEST`): in the logs of 5 December it was missing 117 times. It also took out most of the five-letter groups of a code transmission on 6825 kHz (`CZIXQ BXSJW`), so whole lines were hidden. Now a word heard a third time on the same channel is kept, as noise almost never comes out the same three times; words made only of E T I S H M N A 5 do not count, as noise repeats those. The last 24 such words are remembered (96 bytes). A line with three or more groups of five letters or figures is left as it is. On a synthetic contest station `PCC` is shown from its third call on; on the 26 recordings only 4 lines change: the three lines of groups on 6825 kHz, now shown whole, and one line that keeps `OHW`, a piece of a call read the same way three times. A misread call that comes twice (`TMRL`, `DFZ`) is still left out.
+
 ## 2026-12-05 — fading signals, fewer noise words, misreadings put right
 
 ### Improvements
